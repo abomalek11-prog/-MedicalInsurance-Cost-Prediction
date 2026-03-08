@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.env
+.ipynb_checkpoints/
+
+# Node.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+frontend/.DS_Store
+frontend/.env.local
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# IDEs
+.vscode/
+.idea/
+
+# Old/Unnecessary files
+app.py
+test_backend.py
+# requirements.txt  # We need this for deployment
+# *.ipynb
+# *.csv
+# *.json
+
+# Keep these
+!frontend/package.json
+!frontend/tsconfig.json
+!vercel.json
+!frontend/next.config.js
+!backend/requirements.txt
+!insurance_model.pkl
