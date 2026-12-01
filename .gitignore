@@ -36,4 +36,15 @@ test_backend.py
 !vercel.json
 !frontend/next.config.js
 !backend/requirements.txt
-!insurance_model.pkl
+
+
+# MLOps artifacts (reproduced by `dvc repro`, tracked by dvc.lock)
+mlruns/
+mlartifacts/
+mlflow.db
+logs/
+reports/drift_report.html
+reports/drift_summary.json
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

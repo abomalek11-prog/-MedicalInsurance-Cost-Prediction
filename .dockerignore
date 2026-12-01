@@ -1,0 +1,17 @@
+.git
+.github
+.dvc/cache
+frontend
+notebooks
+assets
+data
+mlruns
+mlartifacts
+mlflow.db
+logs
+reports/*.html
+**/__pycache__
+.pytest_cache
+.ruff_cache
+k8s
+monitoring

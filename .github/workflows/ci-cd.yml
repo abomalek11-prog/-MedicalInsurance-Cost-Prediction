@@ -1,0 +1,121 @@
+name: ML CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  PYTHON_VERSION: "3.13"
+  IMAGE: ghcr.io/${{ github.repository_owner }}/insurance-api
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+jobs:
+  # 1) Lint, reproduce the DVC pipeline (validate -> train -> quality gate), run tests
+  train-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+      - name: Install
+        run: pip install -r requirements/dev.txt -e .
+      - name: Lint
+        run: ruff check src serving tests scripts
+      - name: Reproduce pipeline (data validation, training, MLflow registry, quality gate)
+        run: dvc repro --force
+      - name: Tests (unit, model behaviour, API contract)
+        run: pytest -v
+      - name: Metrics to job summary
+        run: |
+          echo "## Model metrics" >> $GITHUB_STEP_SUMMARY
+          dvc metrics show --md >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: |
+            models/
+            reports/
+          retention-days: 30
+
+  # 2) Build the image and deploy it to a throwaway Kubernetes cluster (kind), then test end to end
+  build-and-deploy-kind:
+    needs: train-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ env.PYTHON_VERSION }}"}
+      - run: pip install -r requirements/dev.txt -e .
+      - name: Build image
+        run: docker build -t insurance-api:ci .
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with: {cluster_name: mlops}
+      - name: Deploy to Kubernetes
+        run: |
+          kind load docker-image insurance-api:ci --name mlops
+          cd k8s && kustomize edit set image insurance-api=insurance-api:ci && cd ..
+          kubectl apply -k k8s
+          kubectl -n insurance-mlops rollout status deploy/insurance-api --timeout=180s
+      - name: Smoke test + drift monitoring end to end
+        run: |
+          kubectl -n insurance-mlops port-forward svc/insurance-api 8000:80 &
+          sleep 5
+          curl -sf localhost:8000/ready
+          curl -sf -X POST localhost:8000/predict -H 'content-type: application/json' \
+            -d '{"age":45,"sex":"female","bmi":34,"children":2,"smoker":"yes","region":"southeast"}'
+
+          collect_logs() {
+            : > prod.jsonl
+            for p in $(kubectl -n insurance-mlops get pods -l app=insurance-api -o name); do
+              kubectl -n insurance-mlops exec "$p" -- cat /app/logs/predictions.jsonl >> prod.jsonl || true
+            done
+          }
+
+          # Traffic from the training distribution must NOT raise a drift alert
+          python scripts/simulate_traffic.py --n 300
+          collect_logs && python -m insurance_mlops.drift --current prod.jsonl
+
+          # Shifted traffic MUST raise it (exit code 2)
+          python scripts/simulate_traffic.py --n 400 --drift
+          collect_logs
+          set +e; python -m insurance_mlops.drift --current prod.jsonl; code=$?; set -e
+          test "$code" -eq 2 && echo "Drift correctly detected"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: drift-report, path: reports/drift_*}
+
+  # 3) On main: publish the image to GitHub Container Registry and trigger the cloud deploy
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build-and-deploy-kind
+    runs-on: ubuntu-latest
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: model}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+      - name: Trigger Render deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$HOOK" ]; then curl -sf -X POST "$HOOK"; else echo "RENDER_DEPLOY_HOOK_URL not set; skipping"; fi

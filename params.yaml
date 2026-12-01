@@ -1,0 +1,38 @@
+# Single source of truth for the pipeline. DVC tracks changes to these values
+# and re-runs only the stages that depend on them.
+
+data:
+  raw_path: data/raw/insurance.csv
+  processed_dir: data/processed
+  test_size: 0.2
+  random_state: 42
+
+train:
+  cv_folds: 5
+  # Candidate models compared on cross-validated RMSE; the best one is registered.
+  candidates:
+    linear_regression: {}
+    ridge:
+      alpha: 1.0
+    random_forest:
+      n_estimators: 300
+      max_depth: 6
+      min_samples_leaf: 5
+    gradient_boosting:
+      n_estimators: 300
+      learning_rate: 0.05
+      max_depth: 3
+      subsample: 0.9
+
+  # Quality gate: the pipeline (and CI) fails if the selected model is worse than this.
+  quality_gate:
+    min_test_r2: 0.80
+    max_test_mae: 3500
+
+mlflow:
+  experiment_name: medical-insurance-cost
+  registered_model_name: insurance-cost-regressor
+  champion_alias: champion
+
+monitoring:
+  drift_share_threshold: 0.3   # alert if >30% of features drift

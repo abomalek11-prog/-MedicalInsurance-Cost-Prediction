@@ -1,0 +1,97 @@
+schema: '2.0'
+stages:
+  validate_split:
+    cmd: python -m insurance_mlops.data
+    deps:
+    - path: data/raw/insurance.csv
+      hash: md5
+      md5: b49263291b5f4398cffa0e664b93bee3
+      size: 54289
+    - path: src/insurance_mlops/data.py
+      hash: md5
+      md5: d1613d3d92d40986a5531da44e9e282c
+      size: 1525
+    - path: src/insurance_mlops/schema.py
+      hash: md5
+      md5: d95500af8bb3a201eb2da60c83e14fa8
+      size: 2346
+    params:
+      params.yaml:
+        data:
+          raw_path: data/raw/insurance.csv
+          processed_dir: data/processed
+          test_size: 0.2
+          random_state: 42
+    outs:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: a213fd8f69ae2dcc9766fbe4d8dbee8a
+      size: 10926
+    - path: data/processed/train.csv
+      hash: md5
+      md5: a2722a009e1eb8769df8d0ff810c2dc0
+      size: 43429
+    - path: reports/data_validation.json
+      hash: md5
+      md5: 637f87b6fb53c048224d15d839db6b8a
+      size: 118
+  train:
+    cmd: python -m insurance_mlops.train
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: a213fd8f69ae2dcc9766fbe4d8dbee8a
+      size: 10926
+    - path: data/processed/train.csv
+      hash: md5
+      md5: a2722a009e1eb8769df8d0ff810c2dc0
+      size: 43429
+    - path: src/insurance_mlops/features.py
+      hash: md5
+      md5: 092f4b6290590fdd018f2c5df576398e
+      size: 1711
+    - path: src/insurance_mlops/train.py
+      hash: md5
+      md5: 4aeba993a8bc36d760902a4419c9f9d7
+      size: 7417
+    params:
+      params.yaml:
+        mlflow:
+          experiment_name: medical-insurance-cost
+          registered_model_name: insurance-cost-regressor
+          champion_alias: champion
+        train:
+          cv_folds: 5
+          candidates:
+            linear_regression: {}
+            ridge:
+              alpha: 1.0
+            random_forest:
+              n_estimators: 300
+              max_depth: 6
+              min_samples_leaf: 5
+            gradient_boosting:
+              n_estimators: 300
+              learning_rate: 0.05
+              max_depth: 3
+              subsample: 0.9
+          quality_gate:
+            min_test_r2: 0.8
+            max_test_mae: 3500
+    outs:
+    - path: models/model.joblib
+      hash: md5
+      md5: a54eb42baca139f61c7201f516ff12b3
+      size: 5090
+    - path: models/model_meta.json
+      hash: md5
+      md5: 0914d899cb9c60866c5043bc1f3d4f3f
+      size: 406
+    - path: reports/metrics.json
+      hash: md5
+      md5: 6b2634d0db211b0da362fdba9d39e3fa
+      size: 1024
+    - path: reports/reference.csv
+      hash: md5
+      md5: 11c7d02d1d0aec1345a242ef86b3e20d
+      size: 32234

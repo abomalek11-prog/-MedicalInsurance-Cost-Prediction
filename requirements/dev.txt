@@ -1,0 +1,8 @@
+# Training, tracking, versioning, monitoring and testing
+-r serving.txt
+mlflow==3.18.0
+dvc==3.67.1
+evidently==0.7.23
+httpx==0.29.0
+pytest==9.1.1
+ruff==0.17.6

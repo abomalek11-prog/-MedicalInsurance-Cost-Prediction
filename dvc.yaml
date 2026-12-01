@@ -1,0 +1,34 @@
+stages:
+  validate_split:
+    cmd: python -m insurance_mlops.data
+    deps:
+      - data/raw/insurance.csv
+      - src/insurance_mlops/data.py
+      - src/insurance_mlops/schema.py
+    params:
+      - data
+    outs:
+      - data/processed/train.csv
+      - data/processed/test.csv
+    metrics:
+      - reports/data_validation.json:
+          cache: false
+
+  train:
+    cmd: python -m insurance_mlops.train
+    deps:
+      - data/processed/train.csv
+      - data/processed/test.csv
+      - src/insurance_mlops/train.py
+      - src/insurance_mlops/features.py
+    params:
+      - train
+      - mlflow
+    outs:
+      - models/model.joblib
+      - reports/reference.csv
+      - models/model_meta.json:
+          cache: false
+    metrics:
+      - reports/metrics.json:
+          cache: false

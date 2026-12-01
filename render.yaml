@@ -1,0 +1,15 @@
+# Render Blueprint (infrastructure as code for the cloud deployment).
+# Pulls the image that CI publishes to GHCR; CI triggers a redeploy through a deploy hook.
+services:
+  - type: web
+    name: insurance-api
+    runtime: image
+    plan: free
+    image:
+      url: ghcr.io/abomalek11-prog/insurance-api:latest
+    healthCheckPath: /ready
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: CORS_ORIGINS
+        value: "*"

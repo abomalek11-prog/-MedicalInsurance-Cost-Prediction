@@ -1,0 +1,15 @@
+{
+  "model_name": "insurance-cost-regressor",
+  "model_type": "ridge",
+  "registry_version": "1",
+  "mlflow_run_id": "91f2ec687a55470899b0826678fdc808",
+  "trained_at": "2026-12-01T18:27:59+00:00",
+  "pipeline_version": "1.0.0",
+  "sklearn_version": "1.9.1",
+  "python_version": "3.13.18",
+  "test_metrics": {
+    "r2": 0.9212696884985095,
+    "mae": 2002.5742920908206,
+    "rmse": 3368.888448943576
+  }
+}
