@@ -14,7 +14,7 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 from typing import Literal
@@ -165,7 +165,7 @@ def predict(data: InsuranceInput) -> PredictionResponse:
     INPUT_BMI.observe(data.bmi)
     INPUT_AGE.observe(data.age)
     SMOKERS.labels(data.smoker).inc()
-    _log_prediction({"ts": datetime.now(timezone.utc).isoformat(), "request_id": request_id,
+    _log_prediction({"ts": datetime.now(UTC).isoformat(), "request_id": request_id,
                      **features, "prediction": prediction,
                      "model_version": store.meta.get("registry_version")})
 
