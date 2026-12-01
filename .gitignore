@@ -23,8 +23,8 @@ yarn-error.log*
 .idea/
 
 # Old/Unnecessary files
-app.py
-test_backend.py
+/app.py
+/test_backend.py
 # requirements.txt  # We need this for deployment
 # *.ipynb
 # *.csv
