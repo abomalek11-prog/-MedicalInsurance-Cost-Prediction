@@ -1,0 +1,23 @@
+name: Keep API awake
+
+# Render's free plan sleeps after 15 minutes without traffic.
+# Pinging every 10 minutes keeps the live demo responsive for reviewers.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /ready (waits up to ~2 minutes for a cold start)
+        run: |
+          for i in $(seq 1 8); do
+            if curl -sf --max-time 20 https://insurance-api-fnga.onrender.com/ready; then
+              echo; echo "API is awake"; exit 0
+            fi
+            echo "attempt $i: not ready yet"; sleep 15
+          done
+          echo "API did not respond"; exit 1
