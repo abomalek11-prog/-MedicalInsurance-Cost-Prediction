@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import random
 from pathlib import Path
 
@@ -47,8 +48,17 @@ def main() -> None:
     p.add_argument("--url", default="http://localhost:8000")
     p.add_argument("--n", type=int, default=200)
     p.add_argument("--drift", action="store_true")
+    p.add_argument("--offline", metavar="JSONL", help="write samples to a prediction log instead of calling the API")
     args = p.parse_args()
     reference = load_reference()
+    if args.offline:
+        out = Path(args.offline)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with open(out, "a") as f:
+            for _ in range(args.n):
+                f.write(json.dumps(sample(args.drift, reference)) + "\n")
+        print(f"wrote {args.n} {'drifted' if args.drift else 'normal'} rows to {out}")
+        return
     ok = 0
     with httpx.Client(base_url=args.url, timeout=10) as client:
         for _ in range(args.n):

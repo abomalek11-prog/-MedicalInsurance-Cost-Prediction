@@ -25,7 +25,7 @@ jobs:
       - name: Install
         run: pip install -r requirements/dev.txt -e .
       - name: Lint
-        run: ruff check src serving tests scripts
+        run: ruff check src serving tests scripts dags
       - name: Reproduce pipeline (data validation, training, MLflow registry, quality gate)
         run: dvc repro --force
       - name: Tests (unit, model behaviour, API contract)
@@ -92,10 +92,96 @@ jobs:
         if: always()
         with: {name: drift-report, path: reports/drift_*}
 
-  # 3) On main: publish the image to GitHub Container Registry and trigger the cloud deploy
+  # 3) Infrastructure as code: Terraform deploys the image to a kind cluster, then smoke test
+  terraform-deploy:
+    needs: train-and-test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: model}
+      - name: Build image
+        run: docker build -t insurance-api:tf .
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with: {cluster_name: tf}
+      - run: kind load docker-image insurance-api:tf --name tf
+      - uses: hashicorp/setup-terraform@v3
+        with: {terraform_wrapper: false}
+      - name: Terraform fmt / init / validate
+        working-directory: infra/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -input=false
+          terraform validate
+      - name: Terraform plan + apply
+        working-directory: infra/terraform
+        run: |
+          terraform plan -input=false -out=tfplan \
+            -var kube_context=kind-tf -var image=insurance-api:tf -var image_pull_policy=Never
+          terraform apply -input=false -auto-approve tfplan
+          terraform output
+      - name: Smoke test the Terraform-managed deployment
+        run: |
+          kubectl -n insurance-mlops get deploy,svc,hpa
+          kubectl -n insurance-mlops port-forward svc/insurance-api 8000:80 &
+          sleep 5
+          curl -sf localhost:8000/ready
+          curl -sf -X POST localhost:8000/predict -H 'content-type: application/json' \
+            -d '{"age":30,"sex":"male","bmi":24.5,"children":0,"smoker":"yes","region":"southeast"}'
+      - name: Terraform is idempotent (no changes on second plan)
+        working-directory: infra/terraform
+        run: |
+          terraform plan -input=false -detailed-exitcode \
+            -var kube_context=kind-tf -var image=insurance-api:tf -var image_pull_policy=Never
+
+  # 4) Orchestration: run the Airflow retraining DAG on drifted and on normal data
+  airflow-dag:
+    needs: train-and-test
+    runs-on: ubuntu-latest
+    env:
+      AIRFLOW_HOME: /tmp/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: model}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+      - name: Install Airflow + project
+        run: pip install -r requirements/airflow.txt -r requirements/dev.txt -e .
+      - name: Init Airflow and check the DAG imports cleanly
+        run: |
+          export AIRFLOW__CORE__DAGS_FOLDER=$PWD/dags
+          airflow db migrate
+          airflow dags list-import-errors | tee import_errors.txt
+          grep -q "No data found" import_errors.txt
+      - name: Drifted traffic -> DAG must retrain
+        run: |
+          export AIRFLOW__CORE__DAGS_FOLDER=$PWD/dags
+          python scripts/simulate_traffic.py --n 400 --drift --offline drifted.jsonl
+          airflow dags test retrain_on_drift -c "{\"current_path\": \"$PWD/drifted.jsonl\"}"
+          python -c "import json;r=json.load(open('reports/retrain_report.json'));print(r);assert r['retrained'] is True"
+      - name: Normal traffic -> DAG must skip retraining
+        run: |
+          export AIRFLOW__CORE__DAGS_FOLDER=$PWD/dags
+          python scripts/simulate_traffic.py --n 400 --offline normal.jsonl
+          airflow dags test retrain_on_drift -c "{\"current_path\": \"$PWD/normal.jsonl\"}"
+          python -c "import json;r=json.load(open('reports/retrain_report.json'));print(r);assert r['retrained'] is False"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: retrain-report, path: reports/retrain_report.json}
+
+  # 5) On main: publish the image to GitHub Container Registry and trigger the cloud deploy
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: build-and-deploy-kind
+    needs: [build-and-deploy-kind, terraform-deploy, airflow-dag]
     runs-on: ubuntu-latest
     permissions: {contents: read, packages: write}
     steps:

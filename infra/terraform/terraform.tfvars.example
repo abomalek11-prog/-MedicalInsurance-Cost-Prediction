@@ -1,0 +1,3 @@
+kube_context = "kind-mlops"
+image        = "insurance-api:local"
+replicas     = 2

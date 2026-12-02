@@ -5,7 +5,8 @@
 A production-style machine learning system that predicts annual medical insurance cost.
 It started as a notebook + a hand-encoded FastAPI endpoint, and now covers the full model lifecycle:
 **data validation → versioned pipeline → experiment tracking → model registry → quality gate →
-containerised serving → Kubernetes → CI/CD → monitoring → data-drift detection.**
+containerised serving → Kubernetes (Terraform) → CI/CD → monitoring → drift detection →
+automated retraining (Airflow).**
 
 ## Results
 
@@ -32,7 +33,8 @@ flowchart LR
     G --> H[Kubernetes<br/>Deployment + HPA]
     H -->|/metrics| I[Prometheus → Grafana<br/>+ alert rules]
     H -->|prediction log| J[Evidently<br/>drift check]
-    J -->|drift → retrain| A
+    J --> K[Airflow DAG<br/>retrain_on_drift]
+    K -->|ingest new data + dvc repro| A
 ```
 
 | Concern | Implementation |
@@ -44,9 +46,10 @@ flowchart LR
 | Training/serving skew | All preprocessing lives inside one sklearn `Pipeline` (the old API hard-coded encodings) |
 | Serving | **FastAPI** with typed validation, `/health`, `/ready`, `/model-info`, backward-compatible `/predict` |
 | Containerisation | Multi-stage **Docker** image, slim runtime deps, non-root user, healthcheck |
-| Orchestration | **Kubernetes** (kustomize): rolling updates with zero downtime, probes, resource limits, HPA |
-| CI/CD | **GitHub Actions**: lint → `dvc repro` → tests → build → deploy to **kind** → e2e smoke + drift test → push to GHCR → Render deploy hook |
-| Infrastructure as code | Kubernetes manifests, `docker-compose.yml`, `render.yaml` blueprint |
+| Container orchestration | **Kubernetes**: rolling updates with zero downtime, probes, resource limits, HPA |
+| Infrastructure as code | **Terraform** (`infra/terraform`, kubernetes provider) — applied to a kind cluster in CI, smoke-tested, and checked for idempotency; plus kustomize manifests, `docker-compose.yml`, `render.yaml` |
+| Workflow orchestration | **Airflow** DAG `retrain_on_drift`: daily drift check → branch → ingest new labelled data → `dvc repro` (quality gate + registry) → report. CI runs it on drifted and normal data |
+| CI/CD | **GitHub Actions**: lint → `dvc repro` → tests → build → deploy to **kind** (kustomize and Terraform) → e2e smoke + drift test → Airflow DAG test → push to GHCR → Render deploy hook |
 | Monitoring | **Prometheus** metrics (traffic, latency, errors, prediction & input distributions), **Grafana** dashboard, alert rules |
 | Drift detection | **Evidently** compares logged production inputs with training data; exits with code 2 on drift |
 
@@ -55,7 +58,7 @@ flowchart LR
 ```bash
 make install        # pip install -r requirements/dev.txt -e .
 make train          # dvc repro: validate → train → register champion
-make test           # 19 tests: schema, features, model behaviour, API contract
+make test           # 22 tests: schema, features, model behaviour, API contract
 make serve          # http://localhost:8000/docs
 make mlflow-ui      # http://localhost:5000 (experiments + registry)
 ```
@@ -75,6 +78,24 @@ make k8s-up
 kubectl -n insurance-mlops port-forward svc/insurance-api 8000:80
 ```
 
+Terraform (any cluster, e.g. kind):
+
+```bash
+cd infra/terraform && cp terraform.tfvars.example terraform.tfvars
+terraform init && terraform apply
+```
+
+Airflow retraining DAG:
+
+```bash
+pip install -r requirements/airflow.txt
+export AIRFLOW__CORE__DAGS_FOLDER=$PWD/dags
+airflow standalone                                   # UI at http://localhost:8080
+airflow dags test retrain_on_drift -c '{"force": true}'
+```
+
+Drop newly labelled CSV batches into `data/incoming/`; the DAG validates and appends them before retraining.
+
 ## API
 
 ```bash
@@ -93,7 +114,9 @@ Invalid input (unknown region, age 5, BMI 200…) is rejected with HTTP 422 befo
 ## Repository layout
 
 ```
-src/insurance_mlops/   schema.py · data.py · features.py · train.py · drift.py
+src/insurance_mlops/   schema.py · data.py · features.py · train.py · drift.py · retrain.py
+dags/                  Airflow retraining DAG
+infra/terraform/       Terraform for the Kubernetes deployment
 serving/app.py         FastAPI inference service
 tests/                 unit, model-behaviour and API tests
 k8s/                   namespace, configmap, deployment, service, HPA (kustomize)

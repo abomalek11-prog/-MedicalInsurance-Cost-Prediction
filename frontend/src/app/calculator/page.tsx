@@ -121,7 +121,7 @@ export default function CalculatorPage() {
     region: "southeast"
   });
 
-  const [result, setResult] = useState<null | { prediction_cost: number; input_summary: any }>(null);
+  const [result, setResult] = useState<null | { prediction_cost: number; input_summary: any; model_version?: string }>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -533,8 +533,8 @@ export default function CalculatorPage() {
                       border: "rgba(255,255,255,0.05)",
                     },
                     {
-                      label: "Engine Confidence",
-                      value: "Linear Regression · 85% AC",
+                      label: "Model",
+                      value: `Ridge · R² 0.92${result.model_version ? ` · v${result.model_version}` : ""}`,
                       color: "#9945FF",
                       border: "rgba(153,69,255,0.15)",
                     },

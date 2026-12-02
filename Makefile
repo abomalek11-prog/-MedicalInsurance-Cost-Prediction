@@ -1,4 +1,4 @@
-.PHONY: install train test lint serve mlflow-ui up down traffic drift-demo k8s-up k8s-down
+.PHONY: install train test lint serve mlflow-ui up down traffic drift-demo k8s-up k8s-down tf-apply airflow-test
 
 install:            ## install training + serving + dev dependencies
 	pip install -r requirements/dev.txt -e .
@@ -41,3 +41,9 @@ k8s-up:             ## deploy to a local kind cluster
 
 k8s-down:
 	kind delete cluster --name mlops
+
+tf-apply:           ## deploy to the current kube context with Terraform
+	cd infra/terraform && terraform init && terraform apply
+
+airflow-test:       ## run the retraining DAG once (forced)
+	AIRFLOW__CORE__DAGS_FOLDER=$(PWD)/dags airflow dags test retrain_on_drift -c '{"force": true}'
