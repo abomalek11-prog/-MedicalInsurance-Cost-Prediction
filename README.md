@@ -20,6 +20,14 @@ is 0.846 for the champion; four candidates (Linear, Ridge, Random Forest, Gradie
 CV RMSE and the best one is registered automatically. The key gain comes from a smoker × BMI interaction
 feature, since smoking combined with obesity drives most of the cost.
 
+## Monitoring in action
+
+Grafana dashboard while the traffic shifts from the training distribution to an older, heavier,
+more-smoking population — average BMI, age and predicted cost climb and the smoker share
+reaches 35.6% (≈20% in training). Evidently flags this drift and the Airflow DAG retrains.
+
+![Grafana dashboard showing data drift](docs/images/grafana_drift.jpg)
+
 ## Architecture
 
 ```mermaid
